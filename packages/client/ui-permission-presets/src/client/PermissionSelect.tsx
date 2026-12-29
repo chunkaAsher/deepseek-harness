@@ -2,16 +2,18 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconChevronDownOutlineRegular, Menu, PermissionIconAutoReviewMedium, PermissionIconAutoReviewRegular,
+  IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, Menu, PermissionIconAutoReviewMedium, PermissionIconAutoReviewRegular,
   PermissionIconFullAccessMedium, PermissionIconFullAccessRegular, PermissionIconReadOnlyMedium,
   PermissionIconReadOnlyRegular, PermissionIconWorkspaceWriteMedium, PermissionIconWorkspaceWriteRegular,
   RiskConfirmation,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  HostObservable, InjectFace, PropsLocale, PropsRuntime,
+  HostObservable, InjectFace, PropsLocale, PropsRuntime, RenderFactorySlot,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PresetOption } from '@deepseek-ai/dsh-permission-presets/client'
+// Type-only: pulls the Session's writable-root projection key and view type.
+import type {} from '@deepseek-ai/dsh-sandbox-policy/client'
 // Type-only: pulls the conversation-owned permission slot declaration and
 // the standard session projection hook into this package's Client face.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -22,6 +24,7 @@ import {
   displayPermissionPreset,
   FULL_ACCESS_PRESET as FULL_ACCESS,
 } from './presentation.ts'
+import { WritableDirectoriesDialog } from './WritableDirectoriesDialog.tsx'
 import css from './PermissionSelect.module.css'
 
 /* Permission glyphs follow currentColor so the trigger and menu rows tint the
@@ -68,6 +71,12 @@ export interface PermissionSelectInjected {
   }
   /** Submit one current-session preset through the existing command writer. */
   select: (preset: string) => Promise<boolean>
+  /** Grant one extra writable directory to this Session. */
+  addWritableRoot: (path: string) => Promise<void>
+  /** Revoke one extra writable directory from this Session. */
+  removeWritableRoot: (path: string) => Promise<void>
+  /** Read the Host account's home directory, when known. */
+  hostHome: () => string | undefined
 }
 
 /** Complete props derived from the conversation slot, injected hooks, and locale. */
@@ -75,16 +84,24 @@ export type PermissionSelectProps =
   PropsRuntime<'conversation.input.permission'>
   & InjectFace<PermissionSelectInjected>
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
+  & { renderFactorySlot?: RenderFactorySlot | undefined }
+
+/** Stable menu-row id that opens the writable-directory manager. */
+const DIRECTORIES_ENTRY = '__permission_writable_directories__'
 
 export function PermissionSelect({
-  locked, select, usePermissionCatalog, useProjection, t,
+  locked, select, addWritableRoot, removeWritableRoot, hostHome, renderFactorySlot,
+  usePermissionCatalog, useProjection, t,
 }: PermissionSelectProps) {
   const selection = useProjection('permissions')
+  const writableRoots = useProjection('sandboxWritableRoots')
+  const roots: readonly string[] = Array.isArray(writableRoots) ? writableRoots : []
   const catalog = usePermissionCatalog(state => state.value)
   const [pick, setPick] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
+  const [directoriesOpen, setDirectoriesOpen] = useState(false)
 
   useEffect(() => {
     if (!locked && selection !== undefined && catalog !== null
@@ -114,8 +131,14 @@ export function PermissionSelect({
   }, [closeConfirmation, confirmationPreset, submit])
 
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const closeDirectories = useCallback((): void => { setDirectoriesOpen(false) }, [])
 
   const choose = useCallback((id: string): void => {
+    if (id === DIRECTORIES_ENTRY) {
+      setOpen(false)
+      setDirectoriesOpen(true)
+      return
+    }
     /* v8 ignore next -- the menu renders only after the selection and catalog load */
     if (selection === undefined) return
     setOpen(false)
@@ -137,23 +160,32 @@ export function PermissionSelect({
     : permissionLabel(current.value, current.name, t)
   const busy = pick !== null || confirmation !== null
 
-  const items: MenuEntry[] = catalog.options.map((option) => {
-    const icon = permissionGlyph(option.value, 'menu')
-    const label = permissionLabel(option.value, option.name, t)
-    const badge = optionBadge(option.value, t)
-    return {
-      id: option.value,
-      label: badge === undefined
-        ? label
-        : (
-          <span className={css.optionLabel} aria-label={`${label} ${badge}`}>
-            <span className={css.optionLabelText}>{label}</span>
-            <span className={css.badge}>{badge}</span>
-          </span>
-        ),
-      ...icon === undefined ? {} : { icon },
-    }
-  })
+  const items: MenuEntry[] = [
+    ...catalog.options.map((option) => {
+      const icon = permissionGlyph(option.value, 'menu')
+      const label = permissionLabel(option.value, option.name, t)
+      const badge = optionBadge(option.value, t)
+      return {
+        id: option.value,
+        label: badge === undefined
+          ? label
+          : (
+            <span className={css.optionLabel} aria-label={`${label} ${badge}`}>
+              <span className={css.optionLabelText}>{label}</span>
+              <span className={css.badge}>{badge}</span>
+            </span>
+          ),
+        ...icon === undefined ? {} : { icon },
+      }
+    }),
+    { type: 'separator', id: 'writable-directories-separator' },
+    {
+      id: DIRECTORIES_ENTRY,
+      label: t('directories.menu', { count: roots.length }),
+      icon: <IconFolderOpenOutlineRegular />,
+      disabled: locked,
+    },
+  ]
 
 
   const confirmationTitle = confirmation === AUTO_REVIEW
@@ -214,6 +246,17 @@ export function PermissionSelect({
           onConfirm={confirmSelection}
         />
       )}
+      <WritableDirectoriesDialog
+        open={directoriesOpen}
+        roots={roots}
+        locked={locked}
+        addWritableRoot={addWritableRoot}
+        removeWritableRoot={removeWritableRoot}
+        hostHome={hostHome}
+        renderFactorySlot={renderFactorySlot}
+        onClose={closeDirectories}
+        t={t}
+      />
     </>
   )
 }

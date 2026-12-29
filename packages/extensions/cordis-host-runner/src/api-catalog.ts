@@ -3624,6 +3624,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{RemoteError} `gateway/bad-request` for an unknown preset name or a Session this process does not hold live; neither call writes.'],
       },
       {
+        signature: '@Remote({ name: \'addWritableRoot\' }) addWritableRoot(request: PermissionWritableRootRequest): PermissionWritableRootChange',
+        description: 'Grant one extra writable directory to a live Session, recording the decision in that Session\'s log. The directory is validated and canonicalized on this host; a path that is not an existing directory is refused without writing.',
+        parameters: [{ name: 'request', description: 'live target Session and the directory to grant.' }],
+        returns: 'the physical path recorded and the Session\'s resulting grants.',
+        throws: ['{RemoteError} `gateway/bad-request` for an invalid directory or a Session this process does not hold live; neither call writes.'],
+      },
+      {
+        signature: '@Remote({ name: \'removeWritableRoot\' }) removeWritableRoot(request: PermissionWritableRootRequest): PermissionWritableRootChange',
+        description: 'Revoke one explicit writable-directory grant from a live Session. The call is idempotent: an absent grant reports `removed: false` and writes nothing.',
+        parameters: [{ name: 'request', description: 'live target Session and the directory to revoke.' }],
+        returns: 'whether a grant was removed and the Session\'s resulting grants.',
+        throws: ['{RemoteError} `gateway/bad-request` for a path that is not absolute or a Session this process does not hold live; neither call writes.'],
+      },
+      {
         signature: 'registerAuto(admit: () => void): () => Promise<void>',
         description: 'Publish the fixed current-session Auto preset for the calling integration\'s effect lifetime.',
         parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection or restore.' }],
@@ -4166,10 +4180,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'registerWritableRoot(session: Session, directory: string): () => void',
-        description: 'Permit writes under one directory in this Session\'s future workspace-write operations. The calling context owns the effect; disposal removes only this registration. Other grants to the directory remain effective. Existing operations and persistent processes retain their resolved permissions. Grants are runtime-only and must be registered again after resume or fork. On Windows, only harness file tools honor extra grants; process permissions stay unchanged.',
+        description: 'Permit writes under one directory in this Session\'s future workspace-write operations. The calling context owns the effect; disposal removes only this registration. Other grants to the directory remain effective. Existing operations and persistent processes retain their resolved permissions. These registration grants are runtime-only and must be registered again after resume or fork. On Windows, only harness file tools honor extra grants; process permissions stay unchanged.',
         parameters: [{ name: 'session', description: 'exact live Session receiving the grant; other Sessions and agentless calls are unaffected.' }, { name: 'directory', description: 'absolute execution-world path; execution rejects missing, non-directory, or symlinked paths.' }],
         returns: 'the exact Cordis effect disposer for this registration.',
         throws: ['when the directory is relative or contains a NUL byte.'],
+      },
+      {
+        signature: 'sessionWritableRoots(session: Session): readonly string[]',
+        description: 'The explicit writable directories currently granted to this Session, in grant order. These are the durable grants written by the user or seeded by delegation; runtime registerWritableRoot registrations and the deployment configuration are not included.',
+        parameters: [{ name: 'session', description: 'Session whose grant list to read.' }],
+        returns: 'a detached copy of the Session\'s explicit grant list.',
+      },
+      {
+        signature: 'grantSessionWritableRoot(session: Session, directory: string): string',
+        description: 'Grant one directory to this Session as a durable, log-recorded decision. The stored spelling is the directory\'s physical path; a symlink spelling is canonicalized before it is recorded. Grants apply to future `workspace-write` operations in this Session, survive resume and fork, and are inherited by delegated child Sessions. Existing operations and persistent processes retain their resolved permissions.',
+        parameters: [{ name: 'session', description: 'exact Session receiving the grant.' }, { name: 'directory', description: 'absolute directory the operator selected on this host.' }],
+        returns: 'the physical directory path recorded in the Session log.',
+        throws: ['`SandboxInvalidRootError` when the value is not an existing directory.'],
+      },
+      {
+        signature: 'revokeSessionWritableRoot(session: Session, directory: string): boolean',
+        description: 'Revoke one durable writable-directory grant from this Session. The caller may name the grant in its physical spelling or, while the directory still exists, through a symlink alias that resolves to it.',
+        parameters: [{ name: 'session', description: 'exact Session losing the grant.' }, { name: 'directory', description: 'absolute directory to revoke.' }],
+        returns: 'whether a grant was present and revoked; a missing directory is still revocable when named by its stored spelling.',
+        throws: ['`SandboxInvalidRootError` when the value is not an absolute path.'],
       },
       {
         signature: 'overrideOf(session: Session): SandboxMode | undefined',
@@ -10980,6 +11014,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PermissionSelection',
     declaration: 'export interface PermissionSelection {\n    currentValue: string;\n}',
+  },
+  {
+    name: 'PermissionWritableRootChange',
+    declaration: 'export interface PermissionWritableRootChange {\n    readonly path: string;\n    readonly removed: boolean;\n    readonly roots: readonly string[];\n}',
+  },
+  {
+    name: 'PermissionWritableRootRequest',
+    declaration: 'export interface PermissionWritableRootRequest {\n    readonly sessionId: SessionId;\n    readonly path: string;\n}',
   },
   {
     name: 'PiAiChatTemplateKwarg',

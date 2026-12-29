@@ -45,6 +45,12 @@
       "path": "../../interaction/permission-presets"
     },
     {
+      "path": "../../sandbox/sandbox-policy"
+    },
+    {
+      "path": "../../host/directory-picker-auto/tsconfig.client.json"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {

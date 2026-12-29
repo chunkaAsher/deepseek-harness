@@ -32,6 +32,7 @@ const t: PermissionSelectProps['t'] = makeTranslate(accessZh)
 
 function setup(options: {
   selection?: PermissionSelection | undefined
+  roots?: readonly string[]
   catalog?: PermissionCatalog | null
   locked?: boolean
   select?: (preset: string) => Promise<boolean>
@@ -42,18 +43,31 @@ function setup(options: {
   const catalog = createSnapshotStore<PermissionCatalogState>({
     value: options.catalog === undefined ? CATALOG : options.catalog,
   })
-  const useProjection = (_key: string, selector?: (value: unknown) => unknown) =>
-    bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
+  const roots = createSnapshotStore<{ value: readonly string[] }>({
+    value: options.roots ?? [],
+  })
+  const useProjection = (key: string, selector?: (value: unknown) => unknown) => {
+    if (key === 'sandboxWritableRoots') {
+      return bindSnapshotSelector(roots)(state => (selector ?? (value => value))(state.value))
+    }
+    return bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
+  }
   const select = vi.fn(options.select ?? (() => Promise.resolve(true)))
+  const addWritableRoot = vi.fn(() => Promise.resolve())
+  const removeWritableRoot = vi.fn(() => Promise.resolve())
   const props = {
     locked: options.locked ?? false,
     useProjection,
     usePermissionCatalog: bindSnapshotSelector(catalog),
     select,
+    addWritableRoot,
+    removeWritableRoot,
+    hostHome: () => '/host-home',
+    renderFactorySlot: () => null,
     t,
   } as unknown as PermissionSelectProps
   const view = render(<PermissionSelect {...props} />)
-  return { catalog, props, select, selection, view }
+  return { addWritableRoot, catalog, props, removeWritableRoot, roots, select, selection, view }
 }
 
 function trigger(): HTMLButtonElement {
@@ -81,7 +95,7 @@ describe('PermissionSelect', () => {
 
     fireEvent.click(trigger())
     expect(screen.getAllByRole('menuitem').map(item => item.textContent))
-      .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查EXP'])
+      .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查EXP', '可写目录（0）'])
     fireEvent.click(screen.getByRole('menuitem', { name: '工作区内修改' }))
 
     expect(select).toHaveBeenCalledExactlyOnceWith('workspace-write')
@@ -106,7 +120,7 @@ describe('PermissionSelect', () => {
     expect(trigger().textContent).toBe('Project Files')
     fireEvent.click(trigger())
     expect(screen.getAllByRole('menuitem').map(item => item.textContent))
-      .toEqual(['Project Files', 'Operator Mode', 'Custom Mode', '__proto__'])
+      .toEqual(['Project Files', 'Operator Mode', 'Custom Mode', '__proto__', '可写目录（0）'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Project Files' }))
     expect(select).not.toHaveBeenCalled()
   })
@@ -114,7 +128,7 @@ describe('PermissionSelect', () => {
   it('closes an open menu on an outside pointer', () => {
     setup()
     fireEvent.click(trigger())
-    expect(screen.getAllByRole('menuitem')).toHaveLength(4)
+    expect(screen.getAllByRole('menuitem')).toHaveLength(5)
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('menuitem')).toBeNull()
   })

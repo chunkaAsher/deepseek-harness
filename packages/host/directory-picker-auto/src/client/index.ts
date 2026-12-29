@@ -22,6 +22,8 @@ import { DIRECTORY_PICKER_BACKEND_KEY } from '../advertisement.ts'
 import { DirectoryFlow, type DirectoryFlowRouting, type DirectoryFlowSurface } from './flow.tsx'
 import { DirectoryFlowOutlet } from './outlet.tsx'
 
+export type { DirectoryFlowRouting, DirectoryFlowSurface } from './flow.tsx'
+
 /** Required services: the slot registry and, for native, the picker-access answers. */
 export const inject = ['slots', 'remoteAccess']
 

@@ -24,6 +24,7 @@ overrides:
   'undici@^8': '8.12.4'
   '@deepseek-ai/cosmokit': 'link:vendor/cosmokit'
   '@deepseek-ai/schemastery': 'link:vendor/schemastery'
+  "xlsx": "file:./xlsx-0.20.3.tgz"
 
 peerDependencyRules:
   allowedVersions:

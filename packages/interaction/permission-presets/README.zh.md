@@ -55,6 +55,10 @@ kind: "package-reference"
 
 切换到 Auto 时，服务先同步执行其准入检查；每次预设切换随后只改变实际值不同的旋钮，再次选择当前已生效的预设不会产生任何变化。当前值解析顺序为：仍匹配的最近一次记录选择（已记录的 Auto 选择在 `never` 审批策略下也匹配），其次是配置表中的第一个匹配项，否则为 `custom`。用户通过 `/permission` 命令切换：不带参数调用时报告当前预设与所有可用条目，带预设参数时切换过去。
 
+### 可写目录授权
+
+除预设外，服务还提供当前会话的 `permissionPresets.addWritableRoot` 与 `permissionPresets.removeWritableRoot` Remote 调用。它们通过组合的沙箱策略校验目录，并追加该 Session 仅写入日志的 `sandbox/writable-root` 事件；运行时投影 `sandboxWritableRoots` 把授权列表传给客户端。这些授权独立于权限预设：既不改变沙箱模式，也不改变审批策略，只在 `workspace-write` 下生效，并且需要组合了沙箱策略服务。Web 权限控件通过每对话的可写目录管理器展示它们。
+
 ### 用户看到什么
 
 客户端从进程级目录渲染可选条目：先按表顺序列出配置预设，再在 Auto integration 存活时列出 Auto。客户端把这份快照与 Session 当前值合并；不匹配的 `custom` 值可以标记当前控件，但绝不会成为可选目录行。Auto 的身份与旋钮组合（Full access 沙箱加 `ask` 审批策略）固定在本服务内部；已记录的 Auto 选择也匹配委派子会话固定的 `never` 策略。shipped 客户端的 locale 字典拥有 Auto 的 label 与 description，而配置预设保留 Host 提供的展示信息。调用方不能通过通用 contribution API 发布其他预设；他们可以从 `custom` 切换出去，但不能通过此服务选中或持久化一个具名 custom 预设。

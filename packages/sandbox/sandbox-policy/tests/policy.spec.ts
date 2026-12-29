@@ -4,7 +4,7 @@
  * override kit (fold + write path) every enforcing capability reads.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -296,6 +296,71 @@ describe('session writable-root registrations', () => {
     remove()
     expect(ctx.sandboxPolicy.resolve({ session: active }).additionalWritableRoots).toBeUndefined()
     expect(await policyContext(ctx, active)).not.toContain('/memory')
+  })
+})
+
+describe('session writable-root grants', () => {
+  it('records canonical grants, resolves them with configured roots, and survives resume', async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-policy-grant-'))
+    onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+    const ctx = await mounted({ mode: 'workspace-write', additionalWritableRoots: ['/shared'] })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'sess-grant', '/workspace')
+
+    const stored = ctx.sandboxPolicy.grantSessionWritableRoot(active, root)
+    expect(stored).toBe(realpathSync(root))
+    expect(ctx.sandboxPolicy.sessionWritableRoots(active)).toEqual([stored])
+    expect(active.snapshotEvents().filter(event => event.type === 'sandbox/writable-root')).toHaveLength(1)
+    expect(ctx.sandboxPolicy.resolve({ session: active }).additionalWritableRoots).toEqual(['/shared', stored])
+    expect(ctx.sandboxPolicy.grantSessionWritableRoot(active, stored)).toBe(stored)
+    expect(active.snapshotEvents().filter(event => event.type === 'sandbox/writable-root')).toHaveLength(1)
+
+    const resumed = await createUnpublishedSession(fixtureCtx, {
+      id: active.id,
+      seed: active.snapshotEvents(),
+      header: active.header,
+    })
+    expect(ctx.sandboxPolicy.sessionWritableRoots(resumed)).toEqual([stored])
+    expect(ctx.sandboxPolicy.resolve({ session: resumed }).additionalWritableRoots).toEqual(['/shared', stored])
+
+    expect(ctx.sandboxPolicy.revokeSessionWritableRoot(active, stored)).toBe(true)
+    expect(ctx.sandboxPolicy.sessionWritableRoots(active)).toEqual([])
+    expect(ctx.sandboxPolicy.resolve({ session: active }).additionalWritableRoots).toEqual(['/shared'])
+  })
+
+  it.skipIf(process.platform === 'win32')('stores the physical spelling of a symlinked directory', async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-policy-alias-'))
+    onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+    const target = join(root, 'target')
+    const alias = join(root, 'alias')
+    mkdirSync(target)
+    symlinkSync(target, alias, 'dir')
+    const ctx = await mounted({ mode: 'workspace-write' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'sess-alias')
+    expect(ctx.sandboxPolicy.grantSessionWritableRoot(active, alias)).toBe(realpathSync(target))
+  })
+
+  it('rejects relative and missing directories without writing a grant', async ({ onTestFinished }) => {
+    const ctx = await mounted({ mode: 'workspace-write' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'sess-invalid-grant')
+    expect(() => ctx.sandboxPolicy.grantSessionWritableRoot(active, 'relative')).toThrow('absolute execution-world')
+    expect(() => ctx.sandboxPolicy.grantSessionWritableRoot(active, '/does/not/exist/dsh-policy-grant')).toThrow(/cannot read the directory/)
+    expect(active.snapshotEvents()).toHaveLength(0)
+  })
+
+  it('keeps stale grants listed but out of enforcement, and revokes them by stored spelling', async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-policy-stale-'))
+    const ctx = await mounted({ mode: 'workspace-write' })
+    onTestFinished(() => ctx.fiber.dispose())
+    const active = await session(fixtureCtx, 'sess-stale', '/workspace')
+    const stored = ctx.sandboxPolicy.grantSessionWritableRoot(active, root)
+    rmSync(root, { recursive: true, force: true })
+    expect(ctx.sandboxPolicy.sessionWritableRoots(active)).toEqual([stored])
+    expect(ctx.sandboxPolicy.resolve({ session: active }).additionalWritableRoots).toBeUndefined()
+    expect(ctx.sandboxPolicy.revokeSessionWritableRoot(active, stored)).toBe(true)
+    expect(ctx.sandboxPolicy.sessionWritableRoots(active)).toEqual([])
   })
 })
 

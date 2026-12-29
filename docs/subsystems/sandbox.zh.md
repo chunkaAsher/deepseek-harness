@@ -252,7 +252,7 @@ resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy
  * operations. The calling context owns the effect; disposal removes only this
  * registration. Other grants to the directory remain effective. Existing
  * operations and persistent processes retain their resolved permissions.
- * Grants are runtime-only and must be registered again after resume or fork.
+ * These registration grants are runtime-only and must be registered again after resume or fork.
  * On Windows, only harness file tools honor extra grants; process permissions stay unchanged.
  * @param session - exact live Session receiving the grant; other Sessions and agentless calls are unaffected.
  * @param directory - absolute execution-world path; execution rejects missing, non-directory, or symlinked paths.
@@ -260,6 +260,42 @@ resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy
  * @throws when the directory is relative or contains a NUL byte.
  */
 registerWritableRoot(session: Session, directory: string): () => void
+
+/**
+ * The explicit writable directories currently granted to this Session, in
+ * grant order. These are the durable grants written by the user or seeded by
+ * delegation; runtime {@link registerWritableRoot} registrations and the
+ * deployment configuration are not included.
+ * @param session - Session whose grant list to read.
+ * @returns a detached copy of the Session's explicit grant list.
+ */
+sessionWritableRoots(session: Session): readonly string[]
+
+/**
+ * Grant one directory to this Session as a durable, log-recorded decision.
+ * The stored spelling is the directory's physical path; a symlink spelling is
+ * canonicalized before it is recorded. Grants apply to future
+ * `workspace-write` operations in this Session, survive resume and fork, and
+ * are inherited by delegated child Sessions. Existing operations and
+ * persistent processes retain their resolved permissions.
+ * @param session - exact Session receiving the grant.
+ * @param directory - absolute directory the operator selected on this host.
+ * @returns the physical directory path recorded in the Session log.
+ * @throws `SandboxInvalidRootError` when the value is not an existing directory.
+ */
+grantSessionWritableRoot(session: Session, directory: string): string
+
+/**
+ * Revoke one durable writable-directory grant from this Session. The caller
+ * may name the grant in its physical spelling or, while the directory still
+ * exists, through a symlink alias that resolves to it.
+ * @param session - exact Session losing the grant.
+ * @param directory - absolute directory to revoke.
+ * @returns whether a grant was present and revoked; a missing directory is
+ *   still revocable when named by its stored spelling.
+ * @throws `SandboxInvalidRootError` when the value is not an absolute path.
+ */
+revokeSessionWritableRoot(session: Session, directory: string): boolean
 
 /**
  * Read the session override without applying the deployment default.

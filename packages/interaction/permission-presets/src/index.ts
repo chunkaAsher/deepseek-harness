@@ -27,6 +27,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { SANDBOX_MODES, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 // Side-effect type import: declaration-merges `ctx.shell` (the capability fact
 // `sandboxMode` this service reads), without a value dependency on the seam.
 import type {} from '@deepseek-ai/dsh-shell'
@@ -39,6 +40,8 @@ import type {
   PermissionCatalog,
   PermissionPresetSetRequest,
   PermissionSelection,
+  PermissionWritableRootChange,
+  PermissionWritableRootRequest,
   PresetOption,
 } from './types.ts'
 
@@ -348,6 +351,65 @@ export class PermissionPresetService extends TypertRemoteService {
   @Remote({ name: 'set' })
   setPreset(request: PermissionPresetSetRequest): PermissionSelection {
     return this.switchPreset(request, (session, policy) => { setApprovalPolicy(session, policy) })
+  }
+
+  /**
+   * Grant one extra writable directory to a live Session, recording the
+   * decision in that Session's log. The directory is validated and
+   * canonicalized on this host; a path that is not an existing directory is
+   * refused without writing.
+   * @param request - live target Session and the directory to grant.
+   * @returns the physical path recorded and the Session's resulting grants.
+   * @throws {RemoteError} `gateway/bad-request` for an invalid directory or a
+   *   Session this process does not hold live; neither call writes.
+   */
+  @Remote({ name: 'addWritableRoot' })
+  addWritableRoot(request: PermissionWritableRootRequest): PermissionWritableRootChange {
+    const session = this.callSession(request.sessionId)
+    const policy = this.requireSandboxPolicy()
+    try {
+      const path = policy.grantSessionWritableRoot(session, request.path)
+      return { path, removed: false, roots: policy.sessionWritableRoots(session) }
+    } catch (error: unknown) {
+      throw new RemoteError('gateway/bad-request', failureMessage(error), {}, { cause: error })
+    }
+  }
+
+  /**
+   * Revoke one explicit writable-directory grant from a live Session. The
+   * call is idempotent: an absent grant reports `removed: false` and writes
+   * nothing.
+   * @param request - live target Session and the directory to revoke.
+   * @returns whether a grant was removed and the Session's resulting grants.
+   * @throws {RemoteError} `gateway/bad-request` for a path that is not
+   *   absolute or a Session this process does not hold live; neither call writes.
+   */
+  @Remote({ name: 'removeWritableRoot' })
+  removeWritableRoot(request: PermissionWritableRootRequest): PermissionWritableRootChange {
+    const session = this.callSession(request.sessionId)
+    const policy = this.requireSandboxPolicy()
+    try {
+      const removed = policy.revokeSessionWritableRoot(session, request.path)
+      return { path: request.path, removed, roots: policy.sessionWritableRoots(session) }
+    } catch (error: unknown) {
+      throw new RemoteError('gateway/bad-request', failureMessage(error), {}, { cause: error })
+    }
+  }
+
+  /**
+   * Resolve the sandbox policy service these permission writes require.
+   * Permission presets can be composed without a mounted policy service (the
+   * shell executor still confines file processes); directory grants then stay
+   * unavailable instead of failing the whole permission surface.
+   * @returns the mounted sandbox policy service.
+   * @throws {RemoteError} `gateway/bad-request` when no policy service is composed.
+   */
+  private requireSandboxPolicy(): SandboxPolicyService {
+    const policy = this.ctx.get('sandboxPolicy')
+    if (policy === undefined) {
+      throw new RemoteError('gateway/bad-request', 'permission: directory grants require the sandbox policy service', {})
+    }
+    return policy
   }
 
   /**

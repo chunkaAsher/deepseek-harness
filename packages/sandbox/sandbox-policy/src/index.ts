@@ -2,7 +2,8 @@
  * The sandbox POLICY home (`ctx.sandboxPolicy`): the single owner of the
  * deployment's sandbox fallbacks plus per-session resolution: the file-effect
  * {@link SandboxMode}, the `workspace-write` root, the explicit extra writable
- * directories from configuration and live Session registrations, and the override
+ * directories from configuration, saved Session grants, and live Session
+ * registrations, and the override
  * kit (the `sandbox/mode` event, its fold, and its write path; the fold is the
  * `sandboxMode` session-projection unit
  * registered here, while the event and write path come from
@@ -22,6 +23,7 @@
  * @module @deepseek-ai/dsh-sandbox-policy
  */
 
+import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { z as zod } from 'zod'
@@ -34,8 +36,12 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { applyWritableRootGrant } from './session-roots.ts'
+import type {} from './types.ts'
 
 export { SANDBOX_MODES, setSandboxMode } from './session-mode.ts'
+export { appendWritableRootGrant } from './session-roots.ts'
+export type { SessionWritableRootsView } from './types.ts'
 
 /** Whether a path is usable as an execution-world grant: absolute and free of NUL bytes. */
 function isExecutionWorldPath(path: string): boolean {
@@ -57,6 +63,48 @@ function resolveAdditionalWritableRoots(roots: readonly string[] | undefined): r
     }
   }
   return Object.freeze([...new Set(roots)])
+}
+
+/**
+ * Resolve the physical directory an explicit user grant names. The stored
+ * grant is always the physical spelling, so the enforcing host never sees a
+ * symlink alias it would later refuse.
+ * @param path - the directory as the operator specified it.
+ * @returns the physical absolute directory.
+ * @throws `SandboxInvalidRootError` when the value is not absolute, has a NUL
+ *   byte, is unreadable, or is not an existing directory.
+ */
+function physicalDirectoryForGrant(path: string): string {
+  if (!isExecutionWorldPath(path)) {
+    throw new SandboxInvalidRootError(path, 'the directory must be an absolute execution-world path without NUL bytes')
+  }
+  let physical: string
+  try {
+    physical = realpathSync.native(path)
+  } catch (error) {
+    throw new SandboxInvalidRootError(path, `cannot read the directory: ${String(error)}`)
+  }
+  if (!statSync(physical).isDirectory()) {
+    throw new SandboxInvalidRootError(path, 'expected an existing directory')
+  }
+  return physical
+}
+
+/**
+ * Whether a persisted Session grant still names an existing physical
+ * directory. A grant whose directory disappeared is ignored for enforcement
+ * instead of failing every confined operation in the Session.
+ * @param path - the persisted grant spelling.
+ * @returns whether the directory still exists with that exact physical spelling.
+ */
+function grantIsUsable(path: string): boolean {
+  if (!isExecutionWorldPath(path)) return false
+  try {
+    const physical = realpathSync.native(path)
+    return physical === path && statSync(physical).isDirectory()
+  } catch {
+    return false
+  }
 }
 
 /** Render the policy without claiming which capabilities are mounted. */
@@ -153,9 +201,10 @@ export class SandboxPolicyService extends Service {
   readonly workspaceRoot: string
   /** The frozen extra writable directories shared by every resolved policy, or `undefined` for none. */
   readonly additionalWritableRoots: readonly string[] | undefined
-  /** Independently owned grants for each live Session; never restored from its log. */
+  /** Independently owned runtime registrations for each live Session; never restored from its log. */
   private readonly writableRootRegistrations = new WeakMap<Session, Map<symbol, string>>()
   private sandboxModeProjectionHandle!: ProjectionHandle<SandboxMode | null>
+  private writableRootsProjectionHandle: ProjectionHandle<string[]> | undefined
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'sandboxPolicy')
@@ -180,6 +229,17 @@ export class SandboxPolicyService extends Service {
       stateSchema: sandboxModeStateSchema,
       init: () => null,
       apply: (state, event) => (event.type === 'sandbox/mode' ? event.data.mode : state),
+    })
+    this.writableRootsProjectionHandle = await ctx.sessionProjections.register({
+      key: 'sandboxWritableRoots',
+      stateVersion: 1,
+      stateSchema: zod.array(zod.string()),
+      init: () => [],
+      apply: applyWritableRootGrant,
+      wire: {
+        viewSchema: zod.array(zod.string()),
+        view: state => state,
+      },
     })
 
     ctx.inject(['systemPrompt'], (scope: Context) => {
@@ -224,9 +284,12 @@ export class SandboxPolicyService extends Service {
   resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy {
     const { session } = request
     const registrations = session === undefined ? undefined : this.writableRootRegistrations.get(session)
-    const additionalWritableRoots = registrations === undefined
-      ? this.additionalWritableRoots
-      : resolveAdditionalWritableRoots([...(this.additionalWritableRoots ?? []), ...registrations.values()])
+    const additionalRoots = [...(this.additionalWritableRoots ?? [])]
+    if (registrations !== undefined) additionalRoots.push(...registrations.values())
+    if (session !== undefined) additionalRoots.push(...this.usableSessionWritableRoots(session))
+    const additionalWritableRoots = additionalRoots.length === 0
+      ? undefined
+      : resolveAdditionalWritableRoots(additionalRoots)
     return {
       mode: request.mode ?? (session === undefined ? undefined : this.overrideOf(session)) ?? this.defaultMode,
       workspaceRoot: this.sessionWorkspaceRoot(session),
@@ -254,7 +317,7 @@ export class SandboxPolicyService extends Service {
    * operations. The calling context owns the effect; disposal removes only this
    * registration. Other grants to the directory remain effective. Existing
    * operations and persistent processes retain their resolved permissions.
-   * Grants are runtime-only and must be registered again after resume or fork.
+   * These registration grants are runtime-only and must be registered again after resume or fork.
    * On Windows, only harness file tools honor extra grants; process permissions stay unchanged.
    * @param session - exact live Session receiving the grant; other Sessions and agentless calls are unaffected.
    * @param directory - absolute execution-world path; execution rejects missing, non-directory, or symlinked paths.
@@ -278,6 +341,78 @@ export class SandboxPolicyService extends Service {
     }, 'sandboxPolicy.registerWritableRoot()')
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup preserves the exact Cordis effect disposer
     return dispose
+  }
+
+  /**
+   * The explicit writable directories currently granted to this Session, in
+   * grant order. These are the durable grants written by the user or seeded by
+   * delegation; runtime {@link registerWritableRoot} registrations and the
+   * deployment configuration are not included.
+   * @param session - Session whose grant list to read.
+   * @returns a detached copy of the Session's explicit grant list.
+   */
+  sessionWritableRoots(session: Session): readonly string[] {
+    const handle = this.writableRootsProjectionHandle
+    return handle === undefined ? [] : [...handle.stateOf(session)]
+  }
+
+  /**
+   * The Session's explicit grants that still name an existing physical
+   * directory. Stale grants stay in the log and the projection, but do not
+   * contribute to enforcement or model context.
+   * @param session - Session whose grants to filter.
+   * @returns the usable grant paths.
+   */
+  private usableSessionWritableRoots(session: Session): readonly string[] {
+    return this.sessionWritableRoots(session).filter(grantIsUsable)
+  }
+
+  /**
+   * Grant one directory to this Session as a durable, log-recorded decision.
+   * The stored spelling is the directory's physical path; a symlink spelling is
+   * canonicalized before it is recorded. Grants apply to future
+   * `workspace-write` operations in this Session, survive resume and fork, and
+   * are inherited by delegated child Sessions. Existing operations and
+   * persistent processes retain their resolved permissions.
+   * @param session - exact Session receiving the grant.
+   * @param directory - absolute directory the operator selected on this host.
+   * @returns the physical directory path recorded in the Session log.
+   * @throws `SandboxInvalidRootError` when the value is not an existing directory.
+   */
+  grantSessionWritableRoot(session: Session, directory: string): string {
+    const physical = physicalDirectoryForGrant(directory)
+    if (this.sessionWritableRoots(session).includes(physical)) return physical
+    session.append('sandbox/writable-root', { action: 'add', path: physical })
+    return physical
+  }
+
+  /**
+   * Revoke one durable writable-directory grant from this Session. The caller
+   * may name the grant in its physical spelling or, while the directory still
+   * exists, through a symlink alias that resolves to it.
+   * @param session - exact Session losing the grant.
+   * @param directory - absolute directory to revoke.
+   * @returns whether a grant was present and revoked; a missing directory is
+   *   still revocable when named by its stored spelling.
+   * @throws `SandboxInvalidRootError` when the value is not an absolute path.
+   */
+  revokeSessionWritableRoot(session: Session, directory: string): boolean {
+    if (!isExecutionWorldPath(directory)) {
+      throw new SandboxInvalidRootError(directory, 'the directory must be an absolute execution-world path without NUL bytes')
+    }
+    const current = this.sessionWritableRoots(session)
+    let target = current.find(root => root === directory)
+    if (target === undefined) {
+      try {
+        const physical = realpathSync.native(directory)
+        target = current.find(root => root === physical)
+      } catch {
+        // A grant whose directory disappeared is revoked by its stored spelling.
+      }
+    }
+    if (target === undefined) return false
+    session.append('sandbox/writable-root', { action: 'remove', path: target })
+    return true
   }
 
   /**

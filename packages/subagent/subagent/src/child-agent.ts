@@ -223,6 +223,12 @@ export interface DelegatedPolicyOverrides {
   /** The parent session's explicit sandbox-mode override, or `undefined` without one. */
   readonly sandboxMode: SandboxMode | undefined
   /**
+   * The parent Session's explicit writable-directory grants. Empty when the
+   * parent has none; deployment configuration and runtime plugin grants are
+   * never captured.
+   */
+  readonly writableRoots: readonly string[]
+  /**
    * `'never'` whenever the approval capability is composed, `undefined`
    * otherwise: a delegated child acts only within the sandbox scope fixed at
    * delegation, so its asks are rejected deterministically.
@@ -243,9 +249,11 @@ export interface DelegatedPolicyOverrides {
  */
 export function captureDelegatedPolicyOverrides(parent: Agent): DelegatedPolicyOverrides {
   const preset = parent.ctx.get('permissionPresets')?.current(parent.session)
+  const sandboxPolicy = parent.ctx.get('sandboxPolicy')
   return {
     permissionPreset: preset === 'auto' || preset === 'danger-full-access' ? preset : undefined,
-    sandboxMode: parent.ctx.get('sandboxPolicy')?.overrideOf(parent.session),
+    sandboxMode: sandboxPolicy?.overrideOf(parent.session),
+    writableRoots: sandboxPolicy?.sessionWritableRoots(parent.session) ?? [],
     approvalPolicy: parent.ctx.get('approval') === undefined ? undefined : 'never',
   }
 }
@@ -268,6 +276,9 @@ export function appendDelegatedPolicyOverrides(
   }
   if (overrides.approvalPolicy !== undefined) {
     childSession.append('approval/policy', { policy: overrides.approvalPolicy, source: 'delegation' })
+  }
+  for (const path of overrides.writableRoots) {
+    childSession.append('sandbox/writable-root', { action: 'add', path, source: 'delegation' })
   }
   if (overrides.permissionPreset !== undefined) {
     childSession.append('permission/preset', { preset: overrides.permissionPreset })

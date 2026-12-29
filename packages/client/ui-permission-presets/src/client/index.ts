@@ -140,6 +140,26 @@ export function apply(ctx: ClientContext): void {
     if (!result.value.matched) throw new Error('the host offers no /permission command')
     return true
   }
+  /**
+   * Write one explicit writable-directory grant change through the Host
+   * Remote. Failures throw the localized-by-host message so the manager can
+   * show it without closing the confirmation.
+   * @param sessionId - live Session whose grants change.
+   * @param path - directory to grant or revoke.
+   * @param action - which write path to call.
+   */
+  const changeWritableRoot = async (
+    sessionId: SessionId,
+    path: string,
+    action: 'add' | 'remove',
+  ): Promise<void> => {
+    const result = action === 'add'
+      ? await ctx.remote.permissionPresets.addWritableRoot({ sessionId, path })
+      : await ctx.remote.permissionPresets.removeWritableRoot({ sessionId, path })
+    if (!result.ok) {
+      throw new Error(`permission directory ${action} failed: ${result.error.code}: ${result.error.message}`)
+    }
+  }
 
   const catalog = new PermissionCatalogDirectory(ctx)
   ctx.effect(() => () => { catalog.dispose() }, 'ui-permission: process catalog directory')
@@ -180,6 +200,9 @@ export function apply(ctx: ClientContext): void {
     inject: (sessionId: SessionId): PermissionSelectInjected => ({
       hooks: { permissionCatalog: catalog.store },
       select: preset => submit(sessionId, preset),
+      addWritableRoot: path => changeWritableRoot(sessionId, path, 'add'),
+      removeWritableRoot: path => changeWritableRoot(sessionId, path, 'remove'),
+      hostHome: () => ctx.remote.$host.home,
     }),
   }, PermissionSelect))
 

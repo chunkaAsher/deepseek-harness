@@ -9,8 +9,8 @@
   en: 1387c4505dde2faf
   zh: 48570fa1c13d6910
 /session-persistence-event-catalog/persistence-type-fingerprints:
-  en: d422aab5a0acaa60
-  zh: 071f52e1c775ddf1
+  en: 12a72afa7fbcaff0
+  zh: 1334daa137e94784
 /session-persistence-event-catalog/event-envelope:
   en: 20e99e0fa1999490
   zh: 63688823fcafc8ff
@@ -153,8 +153,8 @@
   en: 19917bc5438e60af
   zh: 19917bc5438e60af
 /session-persistence-event-catalog/events/permission/permission-preset-log-only:
-  en: bf9ce12daf742e7f
-  zh: 78d8424f1493ca2c
+  en: 3a6f783636e649bb
+  zh: 0852ee3964c3a339
 /session-persistence-event-catalog/events/plan:
   en: 4294f78d26ed985b
   zh: 4294f78d26ed985b
@@ -174,8 +174,11 @@
   en: ec841ab8439335b0
   zh: ec841ab8439335b0
 /session-persistence-event-catalog/events/sandbox/sandbox-mode-log-only:
-  en: a7d4d90d43861111
-  zh: 2b87b4dcfe438bda
+  en: 36b79a3bafe7e9db
+  zh: c8444ff20723be59
+/session-persistence-event-catalog/events/sandbox/sandbox-writable-root-log-only:
+  en: 1f9f0ebd553608bf
+  zh: c8788312757c620f
 /session-persistence-event-catalog/events/schedule:
   en: e5b55405bd2b69f5
   zh: e5b55405bd2b69f5
@@ -333,8 +336,11 @@
   en: f18c872943b309c2
   zh: f18c872943b309c2
 /session-persistence-event-catalog/resolved-persistence-types/active:
-  en: 6b343e390ae7d7a7
-  zh: 6b343e390ae7d7a7
+  en: 7e2e3fac77687894
+  zh: 7e2e3fac77687894
+/session-persistence-event-catalog/resolved-persistence-types/add:
+  en: 7cc22ac01dfb9c3e
+  zh: 7cc22ac01dfb9c3e
 /session-persistence-event-catalog/resolved-persistence-types/after:
   en: 5bb3dfb05cb37efb
   zh: 5bb3dfb05cb37efb
@@ -765,8 +771,11 @@
   en: 784f0d4afdaaa472
   zh: 784f0d4afdaaa472
 /session-persistence-event-catalog/resolved-persistence-types/sandbox-mode:
-  en: a1db200a19cfa795
-  zh: a1db200a19cfa795
+  en: ab5b4495689a697d
+  zh: ab5b4495689a697d
+/session-persistence-event-catalog/resolved-persistence-types/sandbox-writable-root:
+  en: 3ad69c977d193fb6
+  zh: 3ad69c977d193fb6
 /session-persistence-event-catalog/resolved-persistence-types/schedule:
   en: 08a38ae985857609
   zh: 08a38ae985857609
@@ -1458,12 +1467,15 @@
   en: f692844b29923b2e
   zh: 72f12bca08d63267
 /session-persistence-event-catalog/resolved-persistence-types/union-2-variants~2:
-  en: 4a1acf31ea15d403
-  zh: d1ebe94ffd308763
+  en: 3a51e95d564e2c16
+  zh: 0273872cb36432aa
 /session-persistence-event-catalog/resolved-persistence-types/union-2-variants~3:
+  en: cfddf4a546877633
+  zh: 9dd9647b92a87a0b
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~4:
   en: 4318d8c6211d4e95
   zh: d08f3f8c11c32506
-/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~4:
+/session-persistence-event-catalog/resolved-persistence-types/union-2-variants~5:
   en: 5a1af9849b0967ea
   zh: 1085d793bbc47360
 /session-persistence-event-catalog/resolved-persistence-types/union-3-variants:
@@ -1494,8 +1506,11 @@
   en: 4676bed983bd5a2f
   zh: 6841261163f71033
 /session-persistence-event-catalog/resolved-persistence-types/unknown~3:
-  en: a74e3dfa51c987af
-  zh: 6c3c87974d7a7260
+  en: fb05c1eb652d28a2
+  zh: a87650036415a56c
+/session-persistence-event-catalog/resolved-persistence-types/action-path-source:
+  en: d2e3b679877c2e81
+  zh: 38c89edfc9c94246
 /session-persistence-event-catalog/resolved-persistence-types/active~2:
   en: 9b1052ccb6ac9048
   zh: 7232a791aad84083
@@ -2124,8 +2139,8 @@
   en: 88fd92dff7aa505f
   zh: b400712b3ef749aa
 /session-persistence-event-catalog/resolved-persistence-types/preset:
-  en: 42a6a0b07a66ad45
-  zh: eaecef11c5b3ac02
+  en: 64746702fcdbfd4b
+  zh: 46974bd2a7e41dcf
 /session-persistence-event-catalog/resolved-persistence-types/reason-turn:
   en: a4ba4d0ee1396381
   zh: b6f595f8a696d512
@@ -2274,8 +2289,11 @@
   en: f34ce1d84ad0fb1e
   zh: c1c49f37c1e33f8c
 /session-persistence-event-catalog/resolved-persistence-types/type-sandbox-mode:
-  en: 4d2313b10fef1ff0
-  zh: 3a2cd6bf870ac7d3
+  en: ab174fd9e030908c
+  zh: ca249b14f7c96c68
+/session-persistence-event-catalog/resolved-persistence-types/type-sandbox-writable-root:
+  en: 8859ff6975982d19
+  zh: 1f5c14d5722b83c9
 /session-persistence-event-catalog/resolved-persistence-types/type-schedule-change:
   en: 40e813f93a0215de
   zh: d46d0f7e04e7323b

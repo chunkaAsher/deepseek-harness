@@ -6,7 +6,10 @@ import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { resolveChildAgentOptions, resolveChildDepth } from '../src/child-agent.ts'
+import {
+  appendDelegatedPolicyOverrides, captureDelegatedPolicyOverrides,
+  resolveChildAgentOptions, resolveChildDepth,
+} from '../src/child-agent.ts'
 
 async function parentAgent(ctx: Context): Promise<Agent> {
   const id = brandString<SessionId>('parent')
@@ -142,5 +145,32 @@ describe('delegation depth limits', () => {
     expect(() => resolveChildDepth(parent, undefined)).toThrow(expect.objectContaining({
       name: 'SubagentError', code: 'INVALID_DEPTH', message: 'subagent child depth exceeds the safe-integer range',
     }))
+  })
+})
+
+describe('delegated writable roots', () => {
+  it('captures the parent explicit grants and seeds them onto the child log', async () => {
+    const ctx = await memoryContext()
+    const parentSession = await createUnpublishedSession(ctx, {
+      id: brandString<SessionId>('parent-writable'),
+    })
+    ctx.provide('sandboxPolicy', {
+      overrideOf: () => 'workspace-write',
+      sessionWritableRoots: () => ['/repo/shared'],
+    } as never)
+    const parent = { ctx, session: parentSession } as unknown as Agent
+
+    const captured = captureDelegatedPolicyOverrides(parent)
+    expect(captured.writableRoots).toEqual(['/repo/shared'])
+    expect(captured.sandboxMode).toBe('workspace-write')
+
+    const child = await createUnpublishedSession(ctx, {
+      id: brandString<SessionId>('child-writable'),
+    })
+    appendDelegatedPolicyOverrides(child, captured)
+    expect(child.snapshotEvents()
+      .filter(event => event.type === 'sandbox/writable-root')
+      .map(event => event.data))
+      .toEqual([{ action: 'add', path: '/repo/shared', source: 'delegation' }])
   })
 })

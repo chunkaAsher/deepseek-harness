@@ -55,6 +55,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:request/context` | event | `37cbc9cf06d494cfe5c67f078af1605eacb8e4c2c853e9e26455b73de0ee7ccf` | [`{ type: "request/context" }`](#persistence-type-sha256-37cbc9cf06d494cfe5c67f078af1605eacb8e4c2c853e9e26455b73de0ee7ccf) |
 | `event:request/header` | event | `4208123b50df5006b181481ab45fcf1cde807b88d3fd4d340090bc2e202fac41` | [`{ type: "request/header" }`](#persistence-type-sha256-4208123b50df5006b181481ab45fcf1cde807b88d3fd4d340090bc2e202fac41) |
 | `event:sandbox/mode` | event | `516da4cdd6d2f1e5ce488e648578ca51f40e458f707b803e5b24de870e799415` | [`{ type: "sandbox/mode" }`](#persistence-type-sha256-516da4cdd6d2f1e5ce488e648578ca51f40e458f707b803e5b24de870e799415) |
+| `event:sandbox/writable-root` | event | `33210c9a0bdd0b2036a82d6d00dd72219021ac0835485dd472b43b4236a86c30` | [`{ type: "sandbox/writable-root" }`](#persistence-type-sha256-33210c9a0bdd0b2036a82d6d00dd72219021ac0835485dd472b43b4236a86c30) |
 | `event:schedule/change` | event | `a0a2e5c42e1c929445ecd1cd70f49be6b66441894ec72c08e8ae332821d4a3cb` | [`{ type: "schedule/change" }`](#persistence-type-sha256-a0a2e5c42e1c929445ecd1cd70f49be6b66441894ec72c08e8ae332821d4a3cb) |
 | `event:session-log-deepseek/delivery-accepted` | event | `d63b8b8ffad9c02fd80c43a17df4f240c1fe8118ecca9de34f9d5871838ab5b9` | [`{ type: "session-log-deepseek/delivery-accepted" }`](#persistence-type-sha256-d63b8b8ffad9c02fd80c43a17df4f240c1fe8118ecca9de34f9d5871838ab5b9) |
 | `event:session/end-seed` | event | `5e6db6e24948d4a853c71cb9fabd252ad051ce93d4672c1266cf837c1c17b84e` | [`{ type: "session/end-seed" }`](#persistence-type-sha256-5e6db6e24948d4a853c71cb9fabd252ad051ce93d4672c1266cf837c1c17b84e) |
@@ -734,7 +735,7 @@ Source: [`packages/core/agent/src/types.ts:121`](../packages/core/agent/src/type
 'permission/preset': { preset: string }
 ```
 
-Source: [`packages/interaction/permission-presets/src/index.ts:61`](../packages/interaction/permission-presets/src/index.ts)
+Source: [`packages/interaction/permission-presets/src/index.ts:64`](../packages/interaction/permission-presets/src/index.ts)
 
 ### `plan/*`
 
@@ -812,6 +813,27 @@ Source: [`packages/core/session/src/types.ts:390`](../packages/core/session/src/
 ```
 
 Source: [`packages/sandbox/sandbox-policy/src/session-mode.ts:33`](../packages/sandbox/sandbox-policy/src/session-mode.ts)
+
+<a id="sandboxwritable-root--log-only"></a>
+
+#### `sandbox/writable-root` — log-only
+
+```ts persistence-catalog
+/**
+ * One explicit change to the Session's writable-directory grants — log-only
+ * (like `sandbox/mode`; NOT a surface event). `path` is the host's physical
+ * directory spelling when the grant was created. `source: 'delegation'`
+ * marks a grant seeded into a child at delegation.
+ */
+'sandbox/writable-root': {
+  action: 'add' | 'remove'
+  path: string
+  /** Marks a grant seeded into a child at delegation. */
+  source?: 'delegation'
+}
+```
+
+Source: [`packages/sandbox/sandbox-policy/src/session-roots.ts:22`](../packages/sandbox/sandbox-policy/src/session-roots.ts)
 
 ### `schedule/*`
 
@@ -1431,6 +1453,14 @@ SHA-256: `5e559db420e9d8d73378e274121d84be763fc707a9df992f9ac28413e6518473`
 SHA-256: `c8e6f48878cc2a2f0dc59682280d81f407943fb503f32c64bf9ff3d9393c3eff`
 
 `"active"`
+
+<a id="persistence-type-sha256-295a4c41eb49e7179994bb48d60703706cc11015c77fd19c3dda63af69556f32"></a>
+
+### `"add"`
+
+SHA-256: `295a4c41eb49e7179994bb48d60703706cc11015c77fd19c3dda63af69556f32`
+
+`"add"`
 
 <a id="persistence-type-sha256-5b232a9b9bfcc0fc6794dab7865bcf203a65785c5de5aa647a51228bff628413"></a>
 
@@ -2589,6 +2619,14 @@ SHA-256: `24b10f7cdae64928f89c49afc2eca0af9eb4a2f135e16f3416e6b8461fef1748`
 SHA-256: `ca085dba2c877feceebf3c62f9d39c6c2a4d2314d97b94b3927a780fe8fe2bb2`
 
 `"sandbox/mode"`
+
+<a id="persistence-type-sha256-47712fcd39b1d8a934b3e4436334b24275c78d59c4a394dd91f524971e75ab42"></a>
+
+### `"sandbox/writable-root"`
+
+SHA-256: `47712fcd39b1d8a934b3e4436334b24275c78d59c4a394dd91f524971e75ab42`
+
+`"sandbox/writable-root"`
 
 <a id="persistence-type-sha256-d9edf1862e4471d6ad8a106a3f4160e0643874368707d50ecd8e27e5ee7a2567"></a>
 
@@ -6003,6 +6041,17 @@ One of:
 - `"fork"`
 - `"fresh"`
 
+<a id="persistence-type-sha256-669346e8baa0e2233d10da8e74f63cfcddd657645934b7177eeb1ed6f270c9ad"></a>
+
+### `union (2 variants)`
+
+SHA-256: `669346e8baa0e2233d10da8e74f63cfcddd657645934b7177eeb1ed6f270c9ad`
+
+One of:
+
+- `"add"`
+- `"remove"`
+
 <a id="persistence-type-sha256-824a4aad44a54e245c67196817d67946734a2dc0eee0b0b6834a5b2a6ef352ce"></a>
 
 ### `union (2 variants)`
@@ -6147,6 +6196,20 @@ SHA-256: `bbc5696e3f13c758237b316e3cf08cda0b9fd51ffe672539883457769faa185d`
 SHA-256: `b1664fa89f8eab49a14e7e3168d8bc4da4aa9fd76332f6c4a053d839e5276ae7`
 
 Array of `unknown` (opaque).
+
+<a id="persistence-type-sha256-70c48dc2927579e230900e93cc426768d747f1b574e0976feed78146ff634c9b"></a>
+
+### `{ action, path, source? }`
+
+SHA-256: `70c48dc2927579e230900e93cc426768d747f1b574e0976feed78146ff634c9b`
+
+Sources: [`packages/sandbox/sandbox-policy/src/session-roots.ts:22`](../packages/sandbox/sandbox-policy/src/session-roots.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | [`union (2 variants)`](#persistence-type-sha256-669346e8baa0e2233d10da8e74f63cfcddd657645934b7177eeb1ed6f270c9ad) |
+| `path` | required | `string` |
+| `source` | optional | `"delegation"` |
 
 <a id="persistence-type-sha256-20a57544bbf204dacd1ae6beb2ab29444365c3c869f2afdf489dcdcbc3d9c8c5"></a>
 
@@ -8728,7 +8791,7 @@ Sources: [`packages/interaction/user-approval/src/index.ts:41`](../packages/inte
 
 SHA-256: `8a9c990773f798eac10ca8878e6bcc531ee080bc589cac956730e462cc6a09ad`
 
-Sources: [`packages/interaction/permission-presets/src/index.ts:61`](../packages/interaction/permission-presets/src/index.ts)
+Sources: [`packages/interaction/permission-presets/src/index.ts:64`](../packages/interaction/permission-presets/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -9493,6 +9556,22 @@ SHA-256: `516da4cdd6d2f1e5ce488e648578ca51f40e458f707b803e5b24de870e799415`
 | `seq` | required | `number` |
 | `time` | required | `number` |
 | `type` | required | `"sandbox/mode"` |
+
+<a id="persistence-type-sha256-33210c9a0bdd0b2036a82d6d00dd72219021ac0835485dd472b43b4236a86c30"></a>
+
+<a id="persistence-type-eventsandboxwritable-root"></a>
+
+### `{ type: "sandbox/writable-root" }`
+
+SHA-256: `33210c9a0bdd0b2036a82d6d00dd72219021ac0835485dd472b43b4236a86c30`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`{ action, path, source? }`](#persistence-type-sha256-70c48dc2927579e230900e93cc426768d747f1b574e0976feed78146ff634c9b) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"sandbox/writable-root"` |
 
 <a id="persistence-type-sha256-a0a2e5c42e1c929445ecd1cd70f49be6b66441894ec72c08e8ae332821d4a3cb"></a>
 

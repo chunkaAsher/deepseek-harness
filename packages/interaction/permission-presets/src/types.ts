@@ -52,6 +52,30 @@ export interface PermissionPresetSetRequest {
   readonly preset: string
 }
 
+/**
+ * Request of the `permissionPresets.addWritableRoot` and
+ * `permissionPresets.removeWritableRoot` Remotes: change one live Session's
+ * explicit writable-directory grant list. The call's `session` resource is
+ * the Session named here, so the Gateway decides access before any directory
+ * is validated or recorded.
+ */
+export interface PermissionWritableRootRequest {
+  /** Live Session whose grant list the call changes. */
+  readonly sessionId: SessionId
+  /** Absolute directory to grant or revoke. */
+  readonly path: string
+}
+
+/** Result of one explicit writable-directory grant change. */
+export interface PermissionWritableRootChange {
+  /** Physical path recorded by an add, or the path named by a remove. */
+  readonly path: string
+  /** Whether a grant existed and was removed; always false for an add. */
+  readonly removed: boolean
+  /** The Session's explicit grant list after the call. */
+  readonly roots: readonly string[]
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
