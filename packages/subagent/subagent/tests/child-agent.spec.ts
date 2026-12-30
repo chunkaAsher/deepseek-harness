@@ -35,7 +35,7 @@ async function parentAgent(ctx: Context): Promise<Agent> {
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -49,6 +49,16 @@ describe('child Agent options', () => {
       maxTokens: 512,
       subagentDepth: 1,
     })
+  })
+
+  it('uses the requested output limit and the resolved depth after a parent model switch', async () => {
+    const parent = await parentAgent(await memoryContext())
+    parent.model.select({ provider: 'current-provider', model: 'current-model' })
+    const child = resolveChildAgentOptions(parent, { maxTokens: 256, subagentDepth: 99 }, 2)
+    expect(child).toStrictEqual({
+      provider: 'current-provider', model: 'current-model', maxTokens: 256, subagentDepth: 2,
+    })
+    expect(parent.options.maxTokens).toBe(512)
   })
 
   it('clears parent effort through an explicit undefined override', async () => {
@@ -128,6 +138,24 @@ describe('child Agent options', () => {
   })
 })
 
+describe('delegated policy', () => {
+  it('refuses execution hosts a child cannot inherit before it appends a policy event', async () => {
+    const ctx = await memoryContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('child') })
+    const recorded = session.snapshotEvents().length
+    expect(() => {
+      appendDelegatedPolicyOverrides(ctx, session, {
+        permissionPreset: 'auto',
+        sandboxMode: 'workspace-write',
+        writableRoots: [],
+        approvalPolicy: 'never',
+        execHosts: { hosts: [{ kind: 'local' }, { kind: 'exec-host', id: 'build', cwd: '/srv/app' }], host: null },
+      })
+    }).toThrow(expect.objectContaining({ name: 'SubagentError', code: 'EXEC_HOSTS_UNAVAILABLE' }))
+    expect(session.snapshotEvents()).toHaveLength(recorded)
+  })
+})
+
 describe('delegation depth limits', () => {
   it.each([-1, -0, 0.5, Number.NaN, Number.POSITIVE_INFINITY])('rejects an invalid runtime depth %s', async (depth) => {
     const ctx = await memoryContext()
@@ -167,7 +195,7 @@ describe('delegated writable roots', () => {
     const child = await createUnpublishedSession(ctx, {
       id: brandString<SessionId>('child-writable'),
     })
-    appendDelegatedPolicyOverrides(child, captured)
+    appendDelegatedPolicyOverrides(ctx, child, captured)
     expect(child.snapshotEvents()
       .filter(event => event.type === 'sandbox/writable-root')
       .map(event => event.data))

@@ -158,7 +158,7 @@ export interface ShellRunResult {
    * short. Mutually exclusive with {@link aborted}: one fused deadline drives
    * both the timeout and the caller's cancellation, so a timeout and an abort
    * racing before process close report the single first-abort cause, not both
-   * (see the [timeout-library Agent Note](../../../../.agents/notes/implemented/architecture/2026-07-06-timeout-deadline-library.md)).
+   * (see the [deadline rules](../../../util/timeout/README.md)).
    */
   timedOut: boolean
   /**
@@ -191,7 +191,7 @@ export interface ShellProcessRead {
 }
 
 /**
- * A background process handle returned by {@link ShellExecutor.start}. It is the
+ * A background process handle returned by {@link ShellExecutor.execute}. It is the
  * only access path; buffered output remains readable after exit. Composition
  * teardown (the subprocess service's disposal) kills running processes and
  * awaits {@link done}; an executor-only reload leaves them running.

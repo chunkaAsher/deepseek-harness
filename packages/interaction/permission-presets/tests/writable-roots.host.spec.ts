@@ -23,8 +23,8 @@ async function mounted(): Promise<Context> {
     start() { throw new Error('permission tests do not execute bash') },
   })
   ctx.provide('approval', { config: { policy: 'ask' } })
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: '/fallback' })
-  await ctx.plugin(PermissionPresetService, {})
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: '/fallback' })
+  await ctx.use(PermissionPresetService, {})
   return ctx
 }
 

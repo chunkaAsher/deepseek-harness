@@ -17,3 +17,20 @@
 - 目录选择器的客户端入口导出统一 `directory.browser` Factory 的类型，使权限界面可直接复用主机目录选择器。
 - 补充沙箱策略、权限服务、子代理与 Web 权限界面的测试，并记录新增会话持久化事件的兼容性变更。
 - 同步更新配置目录、Cordis API 目录、持久化目录与相关中英文文档；新增本记录文件及其首行约定。
+
+## 2026-12-30：将 upstream/master 合并进当前分支
+
+### 改造目标
+
+把官方 `master` 的最新改动（`c66d095128`，合并时领先 1679 个提交）带入 `feature/chunka/run_all`，同时保留此前实现的会话级可写目录授权。本分支只用于 fork 上的开发，不计划向 upstream 提交 PR。
+
+### 改造内容
+
+- 执行 `git merge upstream/master`，处理 19 个冲突：4 个核心源码、2 个测试、13 个生成文档/README。
+- 沙箱策略冲突：把原有的显式会话授权、`sandboxWritableRoots` 投影和 `grantSessionWritableRoot` / `revokeSessionWritableRoot` / `sessionWritableRoots` 方法，与上游新增的执行令牌 escalation（`parent`、`registerExecutionMode`）及执行主机策略解析合并。
+- 子代理冲突：保留父会话显式可写目录的捕获与委托写入，同时吸收上游的执行主机策略继承；测试同步到新的 `appendDelegatedPolicyOverrides(childCtx, ...)` 签名。
+- 权限 UI 冲突：以上游的新权限模式 registry 和共享确认宿主为基础，重新挂接可写目录菜单入口与管理对话框；保留上游新增的确认流程、模式注册和本地化结构，并重新合入目录管理文案。
+- 生成文件冲突：`config-catalog`、持久化目录/schema、权限子系统文档与 README 配对等生成文件以上游版本为基线，在合并源码后重新运行生成器；接受上游已删除的事件图文档。
+- 权限目录 Remote 的两个端点补充到 liveshare 的 endpoint classification（定义为 `owner-only`）。
+- 运行 `pnpm install` 更新合并后的依赖；删除上游已删除的工具包在本地遗留的忽略目录（仅含 `lib` / `node_modules`），避免工具目录生成器误判。
+- 验证通过：`pnpm run typecheck`、`pnpm run lint`、`pnpm run doc-sync`，以及沙箱策略、权限服务、子代理和权限界面的相关测试。

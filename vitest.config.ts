@@ -6,15 +6,21 @@ import { resolvePwshPath } from './packages/shell/pwsh-local/src/resolve.ts'
 import { defineConfig } from 'vitest/config'
 import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
 import { sourceRemotePlugin } from './scripts/vitest-source-remote.ts'
+import { ciResultsReporters } from './scripts/ci-results/vitest-reporter.ts'
 import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './scripts/coverage-exempt.ts'
 import { COVERAGE_PARTITION_MODE_ENV, COVERAGE_TEST_TIMEOUT_ENV, coverageTestTimeoutOptions } from './scripts/coverage-partitions.ts'
 import { LOCAL_TEST_PARALLELISM_CAP, defaultParallelism } from './scripts/parallelism.ts'
+
+const coverageThresholds = { perFile: true, statements: 100, branches: 100, functions: 100, lines: 100 }
 
 // Prints exact `path:line:col` records for every uncovered statement, branch
 // path, and function when a file misses the per-file 100% gate — the built-in
 // threshold ERRORs name only the file. Absolute path because istanbul-reports
 // require()s custom reporters (which is also why the reporter is CJS).
-const uncoveredLocationsReporter = fileURLToPath(new URL('./scripts/coverage-uncovered-locations.cjs', import.meta.url))
+const uncoveredLocationsReporter: [string, object] = [
+  fileURLToPath(new URL('./scripts/coverage-uncovered-locations.cjs', import.meta.url)),
+  { thresholds: coverageThresholds },
+]
 
 // Resolution facade shared by every plugin instance below: tsconfig.base.json
 // has no include, which vite-tsconfig-paths treats as match-all, so its paths
@@ -47,7 +53,7 @@ const windowsUnsupportedPackages = process.platform === 'win32'
       'packages/experimental/exec-host-ssh-config',
       'packages/experimental/exec-host-ssh',
       // Composition tests start execution host daemons through the POSIX-tested execution host providers.
-      'packages/experimental/tool-exec-host',
+      'packages/experimental/exec-host-policy',
     ]
   : []
 
@@ -135,7 +141,7 @@ const windowsRunnerCoverageExclusions = process.platform === 'win32'
       'packages/session/session-persistence-jsonl/src/lease.ts',
       'packages/session/session-persistence-sqlite/src/lease.ts',
       // The macOS provider transport uses Unix sockets; POSIX lanes cover its real socket lifecycle.
-      'packages/experimental/cua-macos/src/shared-native.ts',
+      'packages/computer-use/cua-macos/src/shared-native.ts',
       // The GitHub CLI runner's suite stands in for `gh` with POSIX shell
       // scripts and skips on Windows: the Linux and macOS lanes hold its
       // per-file 100%, while the provider suite pins its callers everywhere.
@@ -192,11 +198,19 @@ if (coveragePartitionRaw !== undefined && coveragePartitionRaw !== '' && coverag
 }
 const coveragePartitionMode = coveragePartitionRaw === '1'
 
+// Merging coverage replays recorded runs, whose cases the shards already reported.
+const mergesReports = process.argv.some(arg => arg.startsWith('--merge-reports'))
+const resultsScope = process.argv.some(arg => arg.startsWith('--coverage')) ? 'coverage' : 'unit'
+
 // Lanes on shared hosts raise the per-test, hook, and expect.poll defaults
 // together through DSH_COVERAGE_TEST_TIMEOUT_MS; it lands in each inline
 // project below because CLI flags do not reach them (coverageTestTimeoutOptions
 // owns the rule and its reach).
 const laneTestBudget = coverageTestTimeoutOptions(process.env[COVERAGE_TEST_TIMEOUT_ENV])
+// A case or suite may still opt out with retry: 0. Local runs expose the first failure.
+const ciCaseRetry = process.env.CI === 'true'
+  ? { runner: fileURLToPath(new URL('./scripts/ci-results/spec-runner.ts', import.meta.url)) }
+  : {}
 // Outside CI, forks follow the local worker budget; CI keeps Vitest's own default for its runner.
 const localWorkerBudget = process.env.CI === 'true' ? {} : { maxWorkers: defaultParallelism(process.env, undefined, LOCAL_TEST_PARALLELISM_CAP) }
 
@@ -211,7 +225,6 @@ const processBoundTests = [
   'packages/context/time-context/tests/time-context.spec.ts',
   'packages/llm/llm-pi-ai/tests/adapter.spec.ts',
   'packages/boot/app-boot/tests/app-boot.spec.ts',
-  'packages/workflow/workflow-ptc/tests/workflow-ptc.spec.ts',
   'packages/ptc-runtime/ptc-runtime-node/tests/imports.spec.ts',
 ]
 
@@ -231,7 +244,10 @@ const hmrRemoteBuild = fileURLToPath(new URL('./packages/client/hmr/lib/typert.r
 const connectorsRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-connectors/lib/typert.remote-client.js', import.meta.url))
 const sidechatRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-sidechat/lib/typert.remote-client.js', import.meta.url))
 const execHostRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-exec-host/lib/typert.remote-client.js', import.meta.url))
-const rewindRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-rewind/lib/typert.remote-client.js', import.meta.url))
+const cuaRemoteBuild = fileURLToPath(new URL('./packages/computer-use/cua/lib/typert.remote-client.js', import.meta.url))
+const appCastRemoteBuild = fileURLToPath(new URL('./packages/computer-use/app-cast/lib/typert.remote-client.js', import.meta.url))
+const frameForwardingRemoteBuild = fileURLToPath(new URL('./packages/shared-texture/frame-forwarding/lib/typert.remote-client.js', import.meta.url))
+const worktreeUiRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-worktree/lib/typert.remote-client.js', import.meta.url))
 const generatedRemoteAliases = {
   ...existsSync(hmrRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-client-hmr/remote': fileURLToPath(new URL('./packages/client/hmr/tests/generated-remote-stub.ts', import.meta.url)),
@@ -254,8 +270,17 @@ const generatedRemoteAliases = {
   ...existsSync(autoResumeRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-session-auto-resume/remote': fileURLToPath(new URL('./packages/experimental/session-auto-resume/tests/generated-remote-stub.ts', import.meta.url)),
   },
-  ...existsSync(rewindRemoteBuild) ? {} : {
-    '@deepseek-ai/dsh-client-ui-rewind/remote': fileURLToPath(new URL('./packages/experimental/client-ui-rewind/tests/generated-remote-stub.ts', import.meta.url)),
+  ...existsSync(cuaRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-cua/remote': fileURLToPath(new URL('./packages/computer-use/cua/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(appCastRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-app-cast/remote': fileURLToPath(new URL('./packages/computer-use/app-cast/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(frameForwardingRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-frame-forwarding/remote': fileURLToPath(new URL('./packages/shared-texture/frame-forwarding/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(worktreeUiRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-client-ui-worktree/remote': fileURLToPath(new URL('./packages/experimental/client-ui-worktree/tests/generated-remote-stub.ts', import.meta.url)),
   },
 }
 const testingAliases = { ...claudeCodeTestingAliases, ...generatedRemoteAliases }
@@ -271,6 +296,7 @@ export default defineConfig({
   resolve: { alias: testingAliases },
   test: {
     ...localWorkerBudget,
+    ...mergesReports ? {} : ciResultsReporters(resultsScope),
     setupFiles: [
       './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
     ],
@@ -291,6 +317,7 @@ export default defineConfig({
           // Linux, and Windows. Forked workers avoid that shared thread path.
           pool: 'forks',
           ...laneTestBudget,
+          ...ciCaseRetry,
           setupFiles: [
             './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
           ],
@@ -311,6 +338,7 @@ export default defineConfig({
           execArgv: [...vitestExecArgv, '--experimental-vm-modules'],
           pool: 'forks',
           ...laneTestBudget,
+          ...ciCaseRetry,
           setupFiles: [
             './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
           ],
@@ -359,16 +387,16 @@ export default defineConfig({
         'packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx',
         'packages/client/ui-renderer/src/client/*',
         // Session object internals retain the runtime GUI debt exemption; the
-        // assistant-stream reconciler, Controller entry, transport, Agent scope,
-        // and adapters stay gated.
-        'packages/api/session-controller/src/client/sessions/!(assistant-stream).ts',
+        // assistant-stream fold, pure inbox-display reconciler, Controller entry,
+        // transport, Agent scope, and adapters stay gated.
+        'packages/api/session-controller/src/client/sessions/!(assistant-stream|inbox-display).ts',
         'packages/api/session-controller/src/client/ordered-baseline.ts',
         'packages/api/session-controller/src/client/time-zone.ts',
         // Keep the browser conversation tree under its existing GUI debt
         // exemption while gating the newly stateful Host half and vocabulary.
         'packages/client/ui-conversation/src/client/*',
         // Chat presentation and assembly retain the same GUI debt exemption;
-        // package wiring and the new approval-detail adapter remain gated.
+        // package wiring and the approval-detail adapter remain gated.
         'packages/client/ui-chat/src/client/chat/!(ApprovalCommand).{ts,tsx}',
         'packages/client/ui-chat/src/client/conversation-nodes/*',
         'packages/client/ui-chat/src/client/details/*',
@@ -416,8 +444,8 @@ export default defineConfig({
         // whose remaining branches need real-composition/process harnesses.
         // TODO(gui): cover and remove with the client test lane above.
         'packages/client/modules/src/index.ts',
+        'packages/client/modules/src/protocol.ts',
         'packages/client/modules/src/client/index.ts',
-        'packages/client/modules/src/client/manifest.ts',
         'packages/client/hmr/src/index.ts',
         'packages/client/connection/src/index.ts',
         'packages/client/connection/src/http-bridge.ts',
@@ -436,7 +464,7 @@ export default defineConfig({
         'packages/experimental/client-ui-read-aloud/src/client/index.ts',
         // The permission entry binds generated Remote code; cua-permissions.e2e.ts covers
         // its built entry, while source tests exercise mountCuaPermissions and its UI.
-        'packages/experimental/cua/src/client/index.ts',
+        'packages/computer-use/cua/src/client/index.ts',
         // The mods band entry imports the bridge's generated Remote contribution, which exists only in lib;
         // the Web snapshot exercises the built entry, while source tests cover mountModsBand.
         'packages/experimental/client-ui-claude-code-mods/src/client/index.ts',
@@ -446,13 +474,16 @@ export default defineConfig({
         // The forge panel entry imports its generated Remote contribution, which exists only in lib;
         // forge-panel.e2e.ts exercises the built entry, while source tests cover mountForgePanel.
         'packages/experimental/client-ui-forge/src/client/index.ts',
+        // The worktree surfaces' entry imports its generated Remote contribution the same way;
+        // worktree-opt-in.e2e.ts exercises the built entry, while source tests cover mountWorktreeUi.
+        'packages/experimental/client-ui-worktree/src/client/index.ts',
         // The Office preview entry imports its generated Remote contribution, which exists only in lib;
         // the built Desktop Client loads it, while source tests cover mountOfficePreview.
         'packages/experimental/client-ui-office-frame-forwarding/src/client/index.ts',
         // The frame-forwarding entry imports its generated Remote contribution the same way; source tests cover mountFrameForwarding.
-        'packages/experimental/frame-forwarding/src/client/index.ts',
+        'packages/shared-texture/frame-forwarding/src/client/index.ts',
         // The application casting entry imports its generated Remote contribution the same way; source tests cover mountAppCast.
-        'packages/experimental/app-cast/src/client/index.ts',
+        'packages/computer-use/app-cast/src/client/index.ts',
         // Slash/command/input round: per-file gaps deferred with the same
         // client-lane debt. TODO(gui): cover and remove with the lane above.
         'packages/client/ui-commands/src/index.ts',
@@ -469,10 +500,10 @@ export default defineConfig({
         'packages/client/ui-model-selection/src/client/directory.ts',
         'packages/client/ui-model-selection/src/client/index.ts',
         'packages/client/ui-model-selection/src/client/service.ts',
-        'packages/client/ui-input-trigger/src/client/controller.ts',
-        'packages/client/ui-input-trigger/src/client/service.ts',
-        'packages/client/ui-input-trigger/src/core/menu.ts',
-        'packages/client/ui-input-trigger/src/core/detect.ts',
+        'packages/client/input-trigger/src/client/controller.ts',
+        'packages/client/input-trigger/src/client/service.ts',
+        'packages/client/input-trigger/src/core/menu.ts',
+        'packages/client/input-trigger/src/core/detect.ts',
         'packages/client/ui-sidebar/src/client/index.ts',
         'packages/client/ui-skill/src/client/index.ts',
         'packages/client/ui-workspace/src/client/index.ts',
@@ -501,15 +532,7 @@ export default defineConfig({
       // Per-file so a well-covered big file can't subsidize a bare one.
       // Every v8 ignore comment must carry a reason — see the testing policy
       // (docs/testing.md).
-      thresholds: coveragePartitionMode
-        ? undefined
-        : {
-            perFile: true,
-            statements: 100,
-            branches: 100,
-            functions: 100,
-            lines: 100,
-          },
+      thresholds: coveragePartitionMode ? undefined : coverageThresholds,
       reporter: coveragePartitionMode
         ? []
         : process.env.CI
